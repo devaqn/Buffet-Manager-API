@@ -1,20 +1,20 @@
-import path from 'node:path';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma.js';
 import { env } from '../config/env.js';
+import { logger } from '../lib/logger.js';
+import { storage } from '../lib/storage/index.js';
 import { badRequest, notFound, requireFields } from '../lib/httpError.js';
 import { budgetRepository } from '../repositories/budget.repository.js';
 import { contractRepository } from '../repositories/contract.repository.js';
 import { buildInstallmentPlan } from './installmentPlan.js';
 import { renderContractHtml } from './pdf/contractTemplate.js';
-import { htmlToPdf } from './pdf/pdfGenerator.js';
-
-/** Diretório onde os PDFs de contrato são gravados. */
-const CONTRACTS_DIR = path.resolve(process.cwd(), 'storage', 'contracts');
+import { htmlToPdfBuffer } from './pdf/pdfGenerator.js';
 
 /**
- * Gera o PDF do contrato e atualiza pdfUrl + status do evento.
- * Retorna o caminho do PDF; lança em caso de falha (o chamador decide o que fazer).
+ * Gera o PDF do contrato, grava via o driver de storage ativo (local ou s3 —
+ * ver src/lib/storage/index.js) e atualiza pdfUrl (a *chave* do arquivo, não
+ * necessariamente um caminho de disco) + status do evento.
+ * Lança em caso de falha (o chamador decide o que fazer).
  */
 async function generatePdf(companyId, contractId) {
   const contract = await contractRepository.findById(companyId, contractId);
@@ -29,17 +29,18 @@ async function generatePdf(companyId, contractId) {
     installments: contract.installments,
   });
 
-  const pdfPath = path.join(CONTRACTS_DIR, `${contract.id}.pdf`);
-  await htmlToPdf(html, pdfPath);
+  const buffer = await htmlToPdfBuffer(html);
+  const key = `contracts/${contract.id}.pdf`;
+  await storage.save(key, buffer);
 
-  await contractRepository.setPdfUrl(contract.id, pdfPath);
+  await contractRepository.setPdfUrl(contract.id, key);
   // Com o PDF em mãos o evento passa a CONTRACTED
   await prisma.event.update({
     where: { id: contract.eventId },
     data: { status: 'CONTRACTED' },
   });
 
-  return pdfPath;
+  return key;
 }
 
 export const contractService = {
@@ -119,7 +120,7 @@ export const contractService = {
       await generatePdf(companyId, contract.id);
     } catch (err) {
       pdfPending = true;
-      console.error(`[contrato] falha ao gerar PDF do contrato ${contract.id}:`, err);
+      logger.error({ err, contractId: contract.id }, 'falha ao gerar PDF do contrato');
     }
 
     const fresh = await contractRepository.findById(companyId, contract.id);
@@ -134,12 +135,12 @@ export const contractService = {
 
   /** Regera o PDF (usado quando a geração falhou na aprovação). */
   async regeneratePdf(companyId, id) {
-    const pdfPath = await generatePdf(companyId, id);
-    return { pdfUrl: pdfPath };
+    const key = await generatePdf(companyId, id);
+    return { pdfUrl: key };
   },
 
-  /** Caminho do PDF para streaming — valida tenant e existência. */
-  async getPdfPath(companyId, id) {
+  /** Chave do PDF no storage — valida tenant e existência. */
+  async getPdfKey(companyId, id) {
     const contract = await contractRepository.findById(companyId, id);
     if (!contract) throw notFound('Contrato não encontrado');
     if (!contract.pdfUrl) {

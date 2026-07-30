@@ -1,6 +1,5 @@
-import { createReadStream } from 'node:fs';
-import { stat } from 'node:fs/promises';
 import { contractService } from '../services/contract.service.js';
+import { storage } from '../lib/storage/index.js';
 import { asyncHandler } from '../lib/asyncHandler.js';
 
 export const contractController = {
@@ -9,13 +8,13 @@ export const contractController = {
     res.json(await contractService.get(req.auth.companyId, req.params.id));
   }),
 
-  /** GET /contracts/:id/pdf — faz streaming do PDF gerado. */
+  /** GET /contracts/:id/pdf — entrega o PDF a partir do driver de storage ativo. */
   downloadPdf: asyncHandler(async (req, res) => {
-    const pdfPath = await contractService.getPdfPath(req.auth.companyId, req.params.id);
-    await stat(pdfPath); // 404 via errorHandler se o arquivo sumiu
+    const key = await contractService.getPdfKey(req.auth.companyId, req.params.id);
+    const buffer = await storage.read(key);
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `inline; filename="contrato-${req.params.id}.pdf"`);
-    createReadStream(pdfPath).pipe(res);
+    res.send(buffer);
   }),
 
   /** POST /contracts/:id/regenerate-pdf — reprocessa quando a geração falhou. */

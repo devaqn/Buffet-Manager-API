@@ -1,19 +1,28 @@
 import { prisma } from '../lib/prisma.js';
 
 /** Acesso a dados de eventos — sempre escopado por companyId. */
+function listWhere({ status, from, to } = {}) {
+  return {
+    ...(status ? { status } : {}),
+    ...(from || to
+      ? { date: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } }
+      : {}),
+  };
+}
+
 export const eventRepository = {
-  findMany(companyId, { status, from, to } = {}) {
+  findMany(companyId, { status, from, to, skip, take } = {}) {
     return prisma.event.findMany({
-      where: {
-        companyId,
-        ...(status ? { status } : {}),
-        ...(from || to
-          ? { date: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } }
-          : {}),
-      },
+      where: { companyId, ...listWhere({ status, from, to }) },
       include: { client: { select: { id: true, name: true, phone: true } } },
       orderBy: { date: 'asc' },
+      skip,
+      take,
     });
+  },
+
+  count(companyId, { status, from, to } = {}) {
+    return prisma.event.count({ where: { companyId, ...listWhere({ status, from, to }) } });
   },
 
   findById(companyId, id) {

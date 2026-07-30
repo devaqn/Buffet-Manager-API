@@ -1,6 +1,7 @@
 import { eventRepository } from '../repositories/event.repository.js';
 import { clientRepository } from '../repositories/client.repository.js';
 import { badRequest, notFound, requireFields } from '../lib/httpError.js';
+import { parsePagination, paginated } from '../lib/pagination.js';
 
 const EVENT_TYPES = ['casamento', 'aniversário', 'formatura', 'corporativo', 'outro'];
 const EVENT_STATUSES = ['BUDGETING', 'APPROVED', 'CONTRACTED', 'COMPLETED', 'CANCELLED'];
@@ -12,12 +13,18 @@ function parseDate(value, field) {
 }
 
 export const eventService = {
-  list(companyId, query) {
-    return eventRepository.findMany(companyId, {
+  async list(companyId, query) {
+    const filters = {
       status: query.status && EVENT_STATUSES.includes(query.status) ? query.status : undefined,
       from: query.from ? parseDate(query.from, 'from') : undefined,
       to: query.to ? parseDate(query.to, 'to') : undefined,
-    });
+    };
+    const pagination = parsePagination(query);
+    const [data, total] = await Promise.all([
+      eventRepository.findMany(companyId, { ...filters, ...pagination }),
+      eventRepository.count(companyId, filters),
+    ]);
+    return paginated(data, total, pagination);
   },
 
   async get(companyId, id) {

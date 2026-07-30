@@ -1,5 +1,8 @@
 import { Router } from 'express';
 import { authMiddleware } from '../middlewares/auth.js';
+import { authLimiter } from '../middlewares/rateLimit.js';
+import { prisma } from '../lib/prisma.js';
+import { asyncHandler } from '../lib/asyncHandler.js';
 import { authController } from '../controllers/auth.controller.js';
 import { clientController } from '../controllers/client.controller.js';
 import { eventController } from '../controllers/event.controller.js';
@@ -11,15 +14,28 @@ import { dashboardController } from '../controllers/dashboard.controller.js';
 
 export const router = Router();
 
-// --- Saúde ------------------------------------------------------------------
+// --- Saúde --------------------------------------------------------------
+// /health/live  → processo está de pé (não toca infra externa)
+// /health/ready → processo consegue falar com o banco (use em probes de
+//                 orquestrador — ex: Kubernetes readinessProbe)
 router.get('/health', (_req, res) => res.json({ status: 'ok' }));
+router.get('/health/live', (_req, res) => res.json({ status: 'ok' }));
+router.get(
+  '/health/ready',
+  asyncHandler(async (_req, res) => {
+    await prisma.$queryRaw`SELECT 1`;
+    res.json({ status: 'ok', database: 'up' });
+  }),
+);
 
-// --- Autenticação (público) -------------------------------------------------
-router.post('/auth/register', authController.register);
-router.post('/auth/login', authController.login);
+// --- Autenticação (público, com rate-limit mais restrito) ------------------
+router.post('/auth/register', authLimiter, authController.register);
+router.post('/auth/login', authLimiter, authController.login);
 
 // --- A partir daqui, tudo exige JWT -----------------------------------------
 router.use(authMiddleware);
+
+router.post('/auth/logout', authController.logout);
 
 // Dashboard
 router.get('/dashboard', dashboardController.summary);

@@ -195,3 +195,16 @@ enum TaskStatus {
   DONE
   LATE // prazo estourado sem conclusão (marcado pelo job diário)
 }
+
+// ---------------------------------------------------------------------------
+// Lista de revogação de tokens JWT — permite logout/invalidação imediata
+// mesmo com tokens de longa duração (JWT_EXPIRES_IN). Linhas expiradas são
+// removidas periodicamente pelo job diário (ver src/jobs/index.js).
+// ---------------------------------------------------------------------------
+model RevokedToken {
+  jti       String   @id
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([expiresAt])
+}

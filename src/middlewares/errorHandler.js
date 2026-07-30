@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { HttpError } from '../lib/httpError.js';
+import { logger } from '../lib/logger.js';
 
 /**
  * Middleware global de erro (Express 5 encaminha erros de handlers async
@@ -26,6 +27,6 @@ export function errorHandler(err, _req, res, _next) {
     }
   }
 
-  console.error('[erro não tratado]', err);
+  logger.error({ err }, 'erro não tratado');
   return res.status(500).json({ error: 'Erro interno do servidor' });
 }

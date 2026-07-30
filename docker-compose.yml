@@ -1,0 +1,38 @@
+# Sobe API + Postgres para desenvolvimento/staging local.
+# Em produção, prefira um Postgres gerenciado (backups, PITR, HA) e rode só
+# o serviço `api` apontando DATABASE_URL para ele — ver README.
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: buffet
+      POSTGRES_PASSWORD: buffet
+      POSTGRES_DB: buffet_manager
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    ports:
+      - '5432:5432'
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U buffet']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://buffet:buffet@db:5432/buffet_manager?schema=public
+    ports:
+      - '3333:3333'
+    volumes:
+      # Só relevante com STORAGE_DRIVER=local — remova se usar STORAGE_DRIVER=s3.
+      - ./storage:/app/storage
+
+volumes:
+  db_data:

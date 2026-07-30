@@ -1,5 +1,3 @@
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import puppeteer from 'puppeteer';
 
 /**
@@ -11,32 +9,40 @@ let browserPromise = null;
 
 function getBrowser() {
   if (!browserPromise) {
-    browserPromise = puppeteer.launch({ headless: true });
+    browserPromise = puppeteer.launch({
+      headless: true,
+      // PUPPETEER_EXECUTABLE_PATH: use o Chromium instalado via apt no Docker
+      // em vez do Chromium baixado pelo npm (ver Dockerfile).
+      executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || undefined,
+      // --no-sandbox é necessário para o Chromium rodar dentro da maioria dos
+      // containers (o sandbox do Chrome depende de recursos do kernel que
+      // Docker não expõe por padrão). Fora de containers isso não tem efeito
+      // negativo relevante para este caso de uso (renderizar HTML confiável,
+      // gerado por nós — não navegação de terceiros).
+      args: ['--no-sandbox', '--disable-setuid-sandbox'],
+    });
   }
   return browserPromise;
 }
 
-/**
- * Renderiza uma string HTML em PDF A4 e grava em `outputPath`.
- * Cria o diretório de destino se necessário.
- */
-export async function htmlToPdf(html, outputPath) {
-  await fs.mkdir(path.dirname(outputPath), { recursive: true });
-
+/** Renderiza uma string HTML em um Buffer de PDF A4. */
+export async function htmlToPdfBuffer(html) {
   const browser = await getBrowser();
   const page = await browser.newPage();
   try {
     await page.setContent(html, { waitUntil: 'load' });
-    await page.pdf({
-      path: outputPath,
+    // page.pdf() retorna Uint8Array (não um Buffer do Node) — normalizamos
+    // aqui para que todo o resto da aplicação (storage, testes, streaming)
+    // possa contar com uma instância real de Buffer.
+    const bytes = await page.pdf({
       format: 'A4',
       printBackground: true,
       margin: { top: '2cm', right: '1.8cm', bottom: '2cm', left: '1.8cm' },
     });
+    return Buffer.from(bytes);
   } finally {
     await page.close();
   }
-  return outputPath;
 }
 
 /** Encerra o browser — chamado no shutdown gracioso do servidor. */

@@ -2,11 +2,17 @@ import { prisma } from '../lib/prisma.js';
 
 /** Acesso a dados de clientes — sempre escopado por companyId. */
 export const clientRepository = {
-  findMany(companyId) {
+  findMany(companyId, { skip, take } = {}) {
     return prisma.client.findMany({
       where: { companyId },
       orderBy: { name: 'asc' },
+      skip,
+      take,
     });
+  },
+
+  count(companyId) {
+    return prisma.client.count({ where: { companyId } });
   },
 
   findById(companyId, id) {

@@ -1,9 +1,16 @@
 import { supplierRepository } from '../repositories/supplier.repository.js';
 import { notFound, requireFields } from '../lib/httpError.js';
+import { parsePagination, paginated } from '../lib/pagination.js';
 
 export const supplierService = {
-  list(companyId, query) {
-    return supplierRepository.findMany(companyId, { category: query.category });
+  async list(companyId, query) {
+    const filters = { category: query.category };
+    const pagination = parsePagination(query);
+    const [data, total] = await Promise.all([
+      supplierRepository.findMany(companyId, { ...filters, ...pagination }),
+      supplierRepository.count(companyId, filters),
+    ]);
+    return paginated(data, total, pagination);
   },
 
   async get(companyId, id) {

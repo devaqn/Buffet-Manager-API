@@ -1,5 +1,6 @@
 import { addDays, startOfDay } from 'date-fns';
 import { env } from '../config/env.js';
+import { logger } from '../lib/logger.js';
 import { supplierTaskRepository } from '../repositories/supplierTask.repository.js';
 import { sendWhatsAppMessage } from '../integrations/whatsapp.js';
 
@@ -53,6 +54,6 @@ export async function runSupplierTaskAlerts(now = new Date()) {
   }
 
   const summary = { markedLate, alertsSent, checked: tasks.length };
-  console.log('[job:supplierTaskAlerts]', summary);
+  logger.info(summary, 'job:supplierTaskAlerts concluído');
   return summary;
 }

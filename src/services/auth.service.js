@@ -1,14 +1,20 @@
+import { randomUUID } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { prisma } from '../lib/prisma.js';
 import { env } from '../config/env.js';
 import { badRequest, conflict, unauthorized, requireFields } from '../lib/httpError.js';
 
-/** Gera o JWT com o par (usuário, empresa) que escopa todas as requisições. */
+/**
+ * Gera o JWT com o par (usuário, empresa) que escopa todas as requisições.
+ * O `jti` (id único do token) permite revogar sessões individuais no logout,
+ * mesmo com um token de longa duração — ver authMiddleware e authService.logout.
+ */
 function signToken(user) {
   return jwt.sign({ companyId: user.companyId }, env.jwtSecret, {
     subject: user.id,
     expiresIn: env.jwtExpiresIn,
+    jwtid: randomUUID(),
   });
 }
 
@@ -61,5 +67,23 @@ export const authService = {
       token: signToken(user),
       user: { id: user.id, name: user.name, email: user.email },
     };
+  },
+
+  /**
+   * Revoga o token atual (logout). Guarda apenas o `jti` e a expiração
+   * original — o registro pode ser removido do banco assim que expirar
+   * (limpeza feita pelo job diário, ver src/jobs/index.js).
+   */
+  async logout(auth) {
+    if (!auth?.jti || !auth?.exp) {
+      throw badRequest('Token sem identificador — faça login novamente');
+    }
+    try {
+      await prisma.revokedToken.create({
+        data: { jti: auth.jti, expiresAt: new Date(auth.exp * 1000) },
+      });
+    } catch (err) {
+      if (err.code !== 'P2002') throw err; // já revogado — chamada duplicada, ignora
+    }
   },
 };

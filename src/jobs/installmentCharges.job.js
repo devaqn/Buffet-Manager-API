@@ -1,5 +1,6 @@
 import { addDays, startOfDay } from 'date-fns';
 import { env } from '../config/env.js';
+import { logger } from '../lib/logger.js';
 import { contractRepository } from '../repositories/contract.repository.js';
 import { createPixCharge } from '../integrations/pix.js';
 import { sendWhatsAppMessage } from '../integrations/whatsapp.js';
@@ -60,12 +61,12 @@ export async function runInstallmentCharges(now = new Date()) {
       charged += 1;
     } catch (err) {
       failures += 1;
-      console.error(`[job:installmentCharges] falha na parcela ${inst.id}:`, err);
+      logger.error({ err, installmentId: inst.id }, 'job:installmentCharges falhou numa parcela');
       // Deixa PENDING para nova tentativa no próximo ciclo
     }
   }
 
   const summary = { markedOverdue, charged, failures, checked: installments.length };
-  console.log('[job:installmentCharges]', summary);
+  logger.info(summary, 'job:installmentCharges concluído');
   return summary;
 }

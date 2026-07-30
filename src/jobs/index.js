@@ -1,5 +1,7 @@
 import cron from 'node-cron';
 import { env } from '../config/env.js';
+import { logger } from '../lib/logger.js';
+import { revokedTokenRepository } from '../repositories/revokedToken.repository.js';
 import { runSupplierTaskAlerts } from './supplierTaskAlerts.job.js';
 import { runInstallmentCharges } from './installmentCharges.job.js';
 
@@ -13,19 +15,30 @@ export function startJobs() {
 
   cron.schedule(
     env.cronSupplierTasks,
-    () => runSupplierTaskAlerts().catch((e) => console.error('[job:supplierTaskAlerts] erro:', e)),
+    () =>
+      runSupplierTaskAlerts().catch((e) => logger.error({ err: e }, 'job:supplierTaskAlerts falhou')),
     options,
   );
 
   cron.schedule(
     env.cronInstallments,
-    () => runInstallmentCharges().catch((e) => console.error('[job:installmentCharges] erro:', e)),
+    async () => {
+      try {
+        await runInstallmentCharges();
+        // Reaproveita este agendamento diário para descartar tokens de
+        // logout já expirados — evita crescer a tabela indefinidamente.
+        const { count } = await revokedTokenRepository.cleanupExpired();
+        if (count > 0) logger.info({ count }, 'tokens revogados expirados removidos');
+      } catch (e) {
+        logger.error({ err: e }, 'job:installmentCharges falhou');
+      }
+    },
     options,
   );
 
-  console.log(
-    `[jobs] agendados — tarefas: "${env.cronSupplierTasks}", ` +
-      `parcelas: "${env.cronInstallments}" (${env.timezone})`,
+  logger.info(
+    { supplierTasks: env.cronSupplierTasks, installments: env.cronInstallments, timezone: env.timezone },
+    'jobs agendados',
   );
 }
 

@@ -1,9 +1,15 @@
 import { clientRepository } from '../repositories/client.repository.js';
 import { notFound, requireFields } from '../lib/httpError.js';
+import { parsePagination, paginated } from '../lib/pagination.js';
 
 export const clientService = {
-  list(companyId) {
-    return clientRepository.findMany(companyId);
+  async list(companyId, query = {}) {
+    const pagination = parsePagination(query);
+    const [data, total] = await Promise.all([
+      clientRepository.findMany(companyId, pagination),
+      clientRepository.count(companyId),
+    ]);
+    return paginated(data, total, pagination);
   },
 
   async get(companyId, id) {
